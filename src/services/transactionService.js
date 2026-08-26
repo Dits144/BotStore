@@ -55,6 +55,32 @@ async function processTransaction(opts) {
     createdAt: now.toISOString(),
   });
 
+  // 4. Send notification to Admin Personal Chat if configured
+  try {
+    const config = require('../config/env');
+    const { getSock } = require('./whatsappService');
+    const { normalizeUserJid } = require('../utils/jid');
+    const sock = getSock();
+    
+    if (sock && config.mainOwnerJid) {
+      const ownerJid = normalizeUserJid(config.mainOwnerJid);
+      if (ownerJid) {
+        const notifText =
+          `📢 *Notifikasi Transaksi Baru*\n\n` +
+          `📍 Grup: *${groupName || groupId}*\n` +
+          `🆔 TRX ID: *${trxId}*\n` +
+          `📝 Produk: ${product || '-'}\n` +
+          `💰 Nominal: Rp${amount.toLocaleString('id-ID')}\n` +
+          `👤 Customer: @${customerJid.split('@')[0]}\n` +
+          `📊 Status: *${status.toUpperCase()}*\n\n` +
+          `💡 *Tips Admin*: Balas PC ini dengan \`done ${trxId}\` atau \`batal ${trxId}\` untuk memproses transaksi.`;
+        await sock.sendMessage(ownerJid, { text: notifText, mentions: [customerJid] });
+      }
+    }
+  } catch (err) {
+    logger.warn({ err: err.message }, '[transactionService] gagal kirim notifikasi PC admin');
+  }
+
   return { trxId, amount, ocrRaw };
 }
 

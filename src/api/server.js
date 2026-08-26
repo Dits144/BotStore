@@ -1156,6 +1156,71 @@ app.post('/api/transactions/:groupToken/clear-all', authenticate, async (req, re
     res.status(500).json({ error: 'Gagal menghapus data transaksi' });
   }
 });
+// ─── ADMIN AI / DUAL WA BRIDGE ENDPOINTS ──────────────────────────────────────
+
+// 30. Relay message from Admin (Personal Chat / Admin AI) to WhatsApp Group
+app.post('/api/bridge/relay', async (req, res) => {
+  const { groupId, message, trxId, status } = req.body;
+  if (!groupId || (!message && !status)) {
+    return res.status(400).json({ error: 'groupId dan (message atau status) wajib diisi' });
+  }
+
+  try {
+    const { getSock } = require('../services/whatsappService');
+    const sock = getSock();
+    
+    if (trxId && status) {
+      const transactionRepository = require('../repositories/transactionRepository');
+      await transactionRepository.updateStatus(trxId, status);
+    }
+
+    if (sock && message) {
+      await sock.sendMessage(groupId, { text: message });
+    }
+
+    res.json({ success: true, message: 'Relay berhasil dikirim ke grup' });
+  } catch (err) {
+    logger.error({ err, groupId }, '[api-bridge] gagal relay ke grup');
+    res.status(500).json({ error: 'Gagal mengirim pesan relay ke grup' });
+  }
+});
+
+// 31. Send Notification to Admin Personal Chat
+app.post('/api/bridge/notify-admin', async (req, res) => {
+  const { text, adminJid } = req.body;
+  if (!text) return res.status(400).json({ error: 'text wajib diisi' });
+
+  try {
+    const { getSock } = require('../services/whatsappService');
+    const config = require('../config/env');
+    const { normalizeUserJid } = require('../utils/jid');
+    const sock = getSock();
+
+    const targetJid = adminJid ? normalizeUserJid(adminJid) : normalizeUserJid(config.mainOwnerJid);
+
+    if (sock && targetJid) {
+      await sock.sendMessage(targetJid, { text });
+      return res.json({ success: true, message: 'Notifikasi berhasil dikirim ke PC Admin' });
+    }
+    res.status(503).json({ error: 'WhatsApp Bot socket belum terhubung' });
+  } catch (err) {
+    logger.error({ err }, '[api-bridge] gagal kirim notifikasi ke admin');
+    res.status(500).json({ error: 'Gagal mengirim notifikasi ke admin' });
+  }
+});
+
+// 32. Get Catalogues & Live Stock Summary for Admin AI
+app.get('/api/bridge/stock-summary', async (req, res) => {
+  try {
+    const db = await connectDatabase();
+    const catalogues = await db.all('SELECT * FROM catalogues ORDER BY created_at DESC');
+    const rentals = await db.all('SELECT group_id, group_name, is_active, expired_at FROM rentals WHERE is_active = 1');
+    res.json({ catalogues, rentals });
+  } catch (err) {
+    logger.error({ err }, '[api-bridge] gagal mengambil ringkasan stok');
+    res.status(500).json({ error: 'Gagal mengambil data katalog & stok' });
+  }
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 

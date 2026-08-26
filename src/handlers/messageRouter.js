@@ -114,6 +114,12 @@ async function routeMessage(sock, msg) {
     return;
   }
 
+  // Handle remote Admin commands via Personal Chat (e.g. "done TRX-20260827-1234")
+  if (!isGroup && isOwner) {
+    const handled = await handlePcAdminCommand(ctx, body);
+    if (handled) return;
+  }
+
   const parsed = parseCommand(body);
   if (!parsed.command) {
     if (isGroup) {
@@ -149,6 +155,54 @@ function extractMessageText(msg) {
     m.videoMessage?.caption ||
     ''
   ).trim();
+}
+
+async function handlePcAdminCommand(ctx, body) {
+  const text = (body || '').trim();
+  const match = text.match(/^(p|d|r|b|pending|done|refund|batal)\s+(TRX-\d+-\d+)/i);
+  if (!match) return false;
+
+  const action = match[1].toLowerCase();
+  const trxId = match[2].toUpperCase();
+
+  const statusMap = {
+    p: 'pending', pending: 'pending',
+    d: 'done', done: 'done',
+    r: 'refund', refund: 'refund',
+    b: 'batal', batal: 'batal'
+  };
+  const newStatus = statusMap[action];
+
+  try {
+    const transactionRepository = require('../repositories/transactionRepository');
+    const { connectDatabase } = require('../database/connection');
+    const db = await connectDatabase();
+    
+    const trx = await db.get('SELECT * FROM transactions WHERE trx_id = ? LIMIT 1', [trxId]);
+    if (!trx) {
+      await ctx.replyText(`❌ Transaksi dengan ID *${trxId}* tidak ditemukan.`);
+      return true;
+    }
+
+    await transactionRepository.updateStatus(trxId, newStatus);
+    
+    // Notification back to Admin PC
+    await ctx.replyText(`✅ Status transaksi *${trxId}* di grup *${trx.group_name || trx.group_id}* berhasil diubah ke *${newStatus.toUpperCase()}*`);
+
+    // Broadcast updated status to the Target WhatsApp Group!
+    if (ctx.sock && trx.group_id) {
+      const statusLabel = { pending: '⏳ Pending', done: '✅ Done (Selesai)', refund: '🔄 Refund', batal: '❌ Batal' }[newStatus];
+      await ctx.sock.sendMessage(trx.group_id, {
+        text: `📌 *Update Status Transaksi (via Admin)*\n\nNo: *${trx.trx_id}*\nProduk: ${trx.product || '-'}\nCustomer: @${trx.customer_jid.split('@')[0]}\nStatus: *${statusLabel}*`,
+        mentions: [trx.customer_jid]
+      });
+    }
+    return true;
+  } catch (err) {
+    logger.error({ err, trxId }, '[messageRouter] gagal proses instruksi admin PC');
+    await ctx.replyText(`❌ Gagal memperbarui status transaksi: ${err.message}`);
+    return true;
+  }
 }
 
 module.exports = { routeMessage };
