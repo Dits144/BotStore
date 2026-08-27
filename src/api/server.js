@@ -1221,6 +1221,59 @@ app.get('/api/bridge/stock-summary', async (req, res) => {
     res.status(500).json({ error: 'Gagal mengambil data katalog & stok' });
   }
 });
+// 33. Get WA Admin CS Status & QR Code
+app.get('/api/admin-ai/status', authenticate, async (req, res) => {
+  try {
+    const adminAiService = require('../services/adminAiService');
+    const status = await adminAiService.getAdminAiStatus();
+    res.json(status);
+  } catch (err) {
+    logger.error({ err }, '[api] gagal mendapatkan status WA Admin CS');
+    res.status(500).json({ error: 'Gagal mendapatkan status WA Admin CS' });
+  }
+});
+
+// 34. Connect / Generate QR Code for WA Admin CS
+app.post('/api/admin-ai/connect', authenticate, async (req, res) => {
+  try {
+    const adminAiService = require('../services/adminAiService');
+    const status = await adminAiService.startAdminAiWhatsApp();
+    res.json({ success: true, status });
+  } catch (err) {
+    logger.error({ err }, '[api] gagal memuat QR WA Admin CS');
+    res.status(500).json({ error: 'Gagal menghubungkan WA Admin CS' });
+  }
+});
+
+// 35. Disconnect WA Admin CS Session
+app.post('/api/admin-ai/disconnect', authenticate, async (req, res) => {
+  try {
+    const adminAiService = require('../services/adminAiService');
+    const status = await adminAiService.disconnectAdminAi();
+    res.json({ success: true, status });
+  } catch (err) {
+    logger.error({ err }, '[api] gagal mendisconnect WA Admin CS');
+    res.status(500).json({ error: 'Gagal memutuskan koneksi WA Admin CS' });
+  }
+});
+
+// 36. Save Admin AI Settings (Toggle CS AI & Gemini Key)
+app.post('/api/admin-ai/settings', authenticate, async (req, res) => {
+  const { enabled, geminiApiKey } = req.body;
+  try {
+    const settingsRepository = require('../repositories/settingsRepository');
+    if (enabled !== undefined) {
+      await settingsRepository.set('admin_ai_enabled', enabled ? '1' : '0');
+    }
+    if (geminiApiKey !== undefined) {
+      await settingsRepository.set('gemini_api_key', geminiApiKey);
+    }
+    res.json({ success: true, message: 'Pengaturan Admin AI berhasil disimpan' });
+  } catch (err) {
+    logger.error({ err }, '[api] gagal menyimpan pengaturan Admin AI');
+    res.status(500).json({ error: 'Gagal menyimpan pengaturan Admin AI' });
+  }
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 
