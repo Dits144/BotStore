@@ -83,4 +83,15 @@ async function allmenu(ctx) {
   await ctx.send(sections);
 }
 
-module.exports = { allmenu };
+async function help(ctx) {
+  const helpText =
+    `💡 *PETUNJUK BANTUAN*\n\n` +
+    `• Ketik *list* untuk melihat daftar produk & pricelist kami.\n` +
+    `• Ketik *menu* untuk melihat daftar perintah lengkap.\n` +
+    `• Kirim foto bukti transfer di Personal Chat untuk verifikasi pembayaran.\n` +
+    `• Ketik *pausecs* jika ingin mem-pause AI CS secara langsung.\n\n` +
+    `Jika ada kendala lebih lanjut, silakan hubungi Admin CS kami. 🙏`;
+  await ctx.replyText(helpText);
+}
+
+module.exports = { allmenu, help };

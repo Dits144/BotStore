@@ -363,20 +363,59 @@ app.get('/api/groups/:groupToken/members', authenticate, async (req, res) => {
     const contacts = await contactRepository.getAll();
     const contactMap = {};
     contacts.forEach(c => {
-      contactMap[c.jid] = c.name;
-      const phone = c.jid.split('@')[0];
-      contactMap[`${phone}@s.whatsapp.net`] = c.name;
-      contactMap[`${phone}@lid`] = c.name;
+      if (!c.jid || !c.name) return;
+      const cleanName = c.name.trim();
+      contactMap[c.jid] = cleanName;
+      const num = c.jid.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+      if (num) {
+        contactMap[num] = cleanName;
+        contactMap[`${num}@s.whatsapp.net`] = cleanName;
+        contactMap[`${num}@lid`] = cleanName;
+      }
     });
 
     const meta = await sock.groupMetadata(groupToken);
     const participants = (meta.participants || []).map(p => {
-      const phone = p.id.split('@')[0];
-      const name = contactMap[p.id] || contactMap[`${phone}@s.whatsapp.net`] || contactMap[`${phone}@lid`] || '';
+      const phoneJid = p.phoneNumber || (p.id.endsWith('@s.whatsapp.net') ? p.id : '');
+      const lidJid = p.id.endsWith('@lid') ? p.id : (p.lid || '');
+
+      const phoneNum = phoneJid ? phoneJid.split('@')[0].split(':')[0].replace(/[^0-9]/g, '') : '';
+      const lidNum = lidJid ? lidJid.split('@')[0].split(':')[0].replace(/[^0-9]/g, '') : '';
+      const rawNum = p.id.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+
+      // Prioritaskan nomor telepon seluler asli (+628xxx), baru fallback ke angka LID jika nomor HP tidak tersedia
+      const displayPhone = phoneNum || rawNum;
+
+      const storeContactPhone = phoneJid ? sock.store?.contacts?.[phoneJid] : null;
+      const storeContactLid = lidJid ? sock.store?.contacts?.[lidJid] : null;
+      const storeContactRaw = sock.store?.contacts?.[p.id];
+
+      const foundName =
+        (phoneJid && contactMap[phoneJid]) ||
+        (lidJid && contactMap[lidJid]) ||
+        contactMap[p.id] ||
+        (phoneNum && contactMap[phoneNum]) ||
+        (lidNum && contactMap[lidNum]) ||
+        p.pushName ||
+        p.notify ||
+        p.name ||
+        storeContactPhone?.name || storeContactPhone?.notify ||
+        storeContactLid?.name || storeContactLid?.notify ||
+        storeContactRaw?.name || storeContactRaw?.notify;
+
+      let cleanName = (foundName && String(foundName).trim() !== '')
+        ? String(foundName).trim()
+        : displayPhone;
+
+      if (!cleanName.startsWith('@')) {
+        cleanName = `@${cleanName}`;
+      }
+
       return {
         jid: p.id,
-        phone,
-        name,
+        phoneJid,
+        phone: displayPhone,
+        name: cleanName,
         isAdmin: p.admin === 'admin' || p.admin === 'superadmin',
         isSuperAdmin: p.admin === 'superadmin'
       };
@@ -1237,7 +1276,18 @@ app.get('/api/admin-ai/status', authenticate, async (req, res) => {
 app.post('/api/admin-ai/connect', authenticate, async (req, res) => {
   try {
     const adminAiService = require('../services/adminAiService');
-    const status = await adminAiService.startAdminAiWhatsApp();
+    // Generates a fresh session & QR code if currently disconnected
+    let status = await adminAiService.startAdminAiWhatsApp(true);
+
+    // Tunggu sejenak agar QR Code sempat dibuat (max 3.5 detik)
+    if (!status.qrCodeUrl && !status.connected) {
+      for (let i = 0; i < 12; i++) {
+        await new Promise(r => setTimeout(r, 300));
+        status = await adminAiService.getAdminAiStatus();
+        if (status.qrCodeUrl || status.connected) break;
+      }
+    }
+
     res.json({ success: true, status });
   } catch (err) {
     logger.error({ err }, '[api] gagal memuat QR WA Admin CS');
@@ -1265,8 +1315,8 @@ app.post('/api/admin-ai/settings', authenticate, async (req, res) => {
     if (enabled !== undefined) {
       await settingsRepository.set('admin_ai_enabled', enabled ? '1' : '0');
     }
-    if (geminiApiKey !== undefined) {
-      await settingsRepository.set('gemini_api_key', geminiApiKey);
+    if (geminiApiKey !== undefined && String(geminiApiKey).trim() !== '') {
+      await settingsRepository.set('gemini_api_key', String(geminiApiKey).trim());
     }
     res.json({ success: true, message: 'Pengaturan Admin AI berhasil disimpan' });
   } catch (err) {

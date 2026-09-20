@@ -17,50 +17,86 @@ const config = require('../config/env');
 const { sans } = require('../utils/styledText');
 
 const commandRegistry = {
+  // Menu & Help
+  menu: menuCommands.allmenu,
+  help: menuCommands.help,
+  allmenu: menuCommands.allmenu,
+
+  // Owner Commands
   owner: ownerCommands.handle,
   delowner: ownerCommands.handle,
   listowner: ownerCommands.handle,
   myrole: ownerCommands.handle,
   cekrole: ownerCommands.handle,
+  role: ownerCommands.handle,
+
+  // Rental Commands
   addsewa: rentalCommands.handle,
   renewsewa: rentalCommands.handle,
   delsewa: rentalCommands.handle,
   listsewa: rentalCommands.handle,
   ceksewa: rentalCommands.handle,
+  sewa: rentalCommands.handle,
+
+  // Group Info
   info: groupCommands.info,
   infogrup: groupCommands.info,
-  allmenu: menuCommands.allmenu,
+  infogroup: groupCommands.info,
+
+  // Admin / Broadcast / Tagall
   welcome: adminCommands.handle,
   setwelcome: adminCommands.handle,
   h: adminCommands.handle,
   hall: adminCommands.handle,
-  wptagall: adminCommands.handle,
+  hidetag: adminCommands.handle,
+  tagall: adminCommands.handle,
   everyone: adminCommands.handle,
+  wptagall: adminCommands.handle,
+
+  // Transaction Notes
   p: adminCommands.handle,
+  pending: adminCommands.handle,
   d: adminCommands.handle,
+  done: adminCommands.handle,
   r: adminCommands.handle,
+  refund: adminCommands.handle,
   b: adminCommands.handle,
+  batal: adminCommands.handle,
+
+  // Catalogue / Product Commands
   list: catalogueCommands.handle,
+  katalog: catalogueCommands.handle,
+  catalog: catalogueCommands.handle,
   addlist: catalogueCommands.handle,
   updatelist: catalogueCommands.handle,
   dellist: catalogueCommands.handle,
   payment: catalogueCommands.handle,
   clone: adminCommands.handle,
   clearall: adminCommands.handle,
+
+  // Customer Loyalty & Rank
   level: customerCommands.handle,
   levelboard: customerCommands.handle,
+  topuser: customerCommands.handle,
+
+  // Group Settings & Member Management
   group: groupAdminCommands.handle,
+  open: groupAdminCommands.handle,
+  close: groupAdminCommands.handle,
   kick: groupAdminCommands.handle,
   add: groupAdminCommands.handle,
+
+  // Web & Stock
   dashboard: webCommands.handle,
-  stok: webCommands.handle
+  stok: webCommands.handle,
+  stock: webCommands.handle
 };
 
 // Command yang boleh jalan meski sewa tidak aktif / di luar grup
 const BYPASS_RENTAL_COMMANDS = new Set([
-  'addsewa', 'renewsewa', 'delsewa', 'listsewa', 'ceksewa',
-  'owner', 'delowner', 'listowner', 'myrole', 'cekrole',
-  'info', 'infogrup', 'allmenu', 'dashboard', 'stok'
+  'addsewa', 'renewsewa', 'delsewa', 'listsewa', 'ceksewa', 'sewa',
+  'owner', 'delowner', 'listowner', 'myrole', 'cekrole', 'role',
+  'info', 'infogrup', 'infogroup', 'allmenu', 'menu', 'help', 'dashboard', 'stok', 'stock'
 ]);
 
 async function routeMessage(sock, msg) {

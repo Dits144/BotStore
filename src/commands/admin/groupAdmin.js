@@ -52,6 +52,8 @@ async function handle(ctx, parsed) {
 
   if (parsed.command === 'kick') return groupKick(ctx, parsed);
   if (parsed.command === 'add') return groupAdd(ctx, parsed);
+  if (parsed.command === 'close') return groupClose(ctx);
+  if (parsed.command === 'open') return groupOpen(ctx);
 
   const sub = String(parsed.args[0] || '').toLowerCase();
 

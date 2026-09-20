@@ -15,6 +15,10 @@ async function bootstrap() {
 
     // Start rental scheduler with getSock function for sending warnings
     startRentalScheduler(getSock);
+
+    // Auto-start WA Admin CS AI session on boot & enable 24/7 watchdog
+    const { initAdminAiOnBoot } = require('./src/services/adminAiService');
+    initAdminAiOnBoot().catch(err => logger.warn({ err: err.message }, 'failed auto-starting Admin CS AI'));
   } catch (error) {
     logger.error({ err: error }, 'fatal: gagal start bot');
     process.exit(1);

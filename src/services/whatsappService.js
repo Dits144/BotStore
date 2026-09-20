@@ -1,13 +1,6 @@
 const fs = require('fs');
 const readline = require('readline/promises');
 const { stdin, stdout } = require('process');
-const baileys = require('@whiskeysockets/baileys');
-const makeWASocket = baileys.default;
-const {
-  useMultiFileAuthState,
-  fetchLatestBaileysVersion,
-  Browsers
-} = baileys;
 const qrcode = require('qrcode-terminal');
 const config = require('../config/env');
 const logger = require('../config/logger');
@@ -20,6 +13,19 @@ let reconnectAttempt = 0;
 let isStarting = false;
 let hasLoggedQrHint = false;
 
+const recentMessagesCache = new Map();
+
+function storeMessage(msg) {
+  if (!msg || !msg.key || !msg.key.id) return;
+  const keyId = msg.key.id;
+  const content = msg.message || msg;
+  recentMessagesCache.set(keyId, content);
+  if (recentMessagesCache.size > 2000) {
+    const oldestKey = recentMessagesCache.keys().next().value;
+    recentMessagesCache.delete(oldestKey);
+  }
+}
+
 async function startWhatsApp() {
   if (isStarting) {
     logger.warn('startWhatsApp dipanggil saat proses start masih berjalan, diabaikan');
@@ -30,6 +36,10 @@ async function startWhatsApp() {
 
   try {
     logger.info('starting bot');
+
+    const baileys = await import('@whiskeysockets/baileys');
+    const makeWASocket = baileys.default || baileys.makeWASocket;
+    const { useMultiFileAuthState, fetchLatestBaileysVersion, Browsers } = baileys;
 
     if (!fs.existsSync(config.sessionsPath)) {
       fs.mkdirSync(config.sessionsPath, { recursive: true });
@@ -47,20 +57,58 @@ async function startWhatsApp() {
     const { version, isLatest } = await fetchLatestBaileysVersion();
     logger.info({ version, isLatest }, 'baileys version sync');
 
+    const groupMetadataCache = new Map();
+
     const sock = makeWASocket({
       auth: state,
       version,
       browser: Browsers.ubuntu('BotStore'),
-      markOnlineOnConnect: false,
+      markOnlineOnConnect: true,
       syncFullHistory: false,
       printQRInTerminal: false,
       connectTimeoutMs: 60_000,
       keepAliveIntervalMs: 20_000,
-      retryRequestDelayMs: 2_000,
+      retryRequestDelayMs: 250,
+      defaultQueryTimeoutMs: 60_000,
+      maxMsgRetryCount: 15,
+      cachedGroupMetadata: async (jid) => {
+        const cached = groupMetadataCache.get(jid);
+        if (cached && (Date.now() - cached.timestamp < 5 * 60 * 1000)) {
+          return cached.data;
+        }
+        try {
+          const data = await sock.groupMetadata(jid);
+          groupMetadataCache.set(jid, { data, timestamp: Date.now() });
+          return data;
+        } catch {
+          return cached?.data || undefined;
+        }
+      },
+      getMessage: async (key) => {
+        if (key && key.id) {
+          const msg = recentMessagesCache.get(key.id);
+          if (msg) return msg;
+        }
+        return undefined;
+      },
       logger
     });
 
     currentSock = sock;
+
+    // Intercept sendMessage → cache every sent message for retry (getMessage)
+    const _origSend = sock.sendMessage.bind(sock);
+    sock.sendMessage = async (...args) => {
+      const res = await _origSend(...args);
+      if (res && res.key && res.key.id) storeMessage(res);
+      return res;
+    };
+
+    sock.ev.on('messages.upsert', ({ messages }) => {
+      for (const msg of messages) {
+        storeMessage(msg);
+      }
+    });
 
     sock.ev.on('creds.update', async () => {
       await saveCreds();
@@ -85,6 +133,13 @@ async function startWhatsApp() {
         clearReconnectTimer();
         hasLoggedQrHint = false;
         logger.info('berhasil terhubung');
+        // Reset sender-key-memory agar bot mendistribusikan sender key baru ke semua member grup
+        try {
+          await state.keys.set({ 'sender-key-memory': {} });
+          logger.info('sender-key-memory reset');
+        } catch (e) {
+          logger.warn({ err: e.message }, 'gagal reset sender-key-memory');
+        }
       }
 
       if (connection === 'close') {
@@ -207,4 +262,4 @@ function getSock() {
   return currentSock;
 }
 
-module.exports = { startWhatsApp, validateRuntime, getSock };
+module.exports = { startWhatsApp, validateRuntime, getSock, storeMessage };

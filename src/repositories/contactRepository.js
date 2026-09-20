@@ -24,5 +24,30 @@ module.exports = {
     } catch (err) {
       return [];
     }
+  },
+
+  async getName(jid) {
+    if (!jid) return null;
+    try {
+      const db = await connectDatabase();
+      // Coba exact match dulu (mendukung @lid langsung)
+      const exact = await db.get('SELECT name FROM contacts WHERE jid = ? AND name IS NOT NULL AND name != ""', [jid]);
+      if (exact && exact.name) return exact.name.trim();
+
+      // Fallback: cocokkan berdasarkan bagian numerik
+      const cleanNum = jid.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+      if (!cleanNum) return null;
+
+      const rows = await db.all('SELECT jid, name FROM contacts WHERE name IS NOT NULL AND name != ""');
+      for (const row of rows) {
+        const rowNum = row.jid.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+        if (rowNum === cleanNum) {
+          return row.name.trim();
+        }
+      }
+    } catch (err) {
+      // Ignore DB errors
+    }
+    return null;
   }
 };

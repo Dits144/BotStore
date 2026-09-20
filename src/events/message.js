@@ -4,8 +4,6 @@ const { welcomeNewMembers } = require('../commands/group');
 
 function bindMessageEvents(sock) {
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') return;
-
     for (const msg of messages) {
       try {
         if (!msg.message || msg.key.fromMe) continue;
@@ -21,6 +19,26 @@ function bindMessageEvents(sock) {
       await welcomeNewMembers(sock, update);
     } catch (error) {
       logger.warn({ err: error, update }, 'failed handling welcome event');
+    }
+  });
+
+  const contactRepository = require('../repositories/contactRepository');
+
+  sock.ev.on('contacts.upsert', async (contacts) => {
+    for (const c of (contacts || [])) {
+      const name = c.name || c.notify || c.verifiedName;
+      if (c.id && name) {
+        await contactRepository.upsert(c.id, name).catch(() => {});
+      }
+    }
+  });
+
+  sock.ev.on('contacts.update', async (updates) => {
+    for (const c of (updates || [])) {
+      const name = c.name || c.notify || c.verifiedName;
+      if (c.id && name) {
+        await contactRepository.upsert(c.id, name).catch(() => {});
+      }
     }
   });
 }

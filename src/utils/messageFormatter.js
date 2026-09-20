@@ -26,7 +26,7 @@ function formatWrongExample(example) {
 // @param {string} targetJid    - JID target, contoh: 628xxx@s.whatsapp.net
 // @returns {{ text: string, mentions: string[] }}
 // ─────────────────────────────────────────────────────────────────────────────
-function renderMentionText(textTemplate = '', targetJid = '') {
+function renderMentionText(textTemplate = '', targetJid = '', customName = '') {
   // Normalize JID: strip device suffix (:0, :12) jika ada
   let normalized = '';
   const rawJid = String(targetJid || '').trim();
@@ -53,15 +53,16 @@ function renderMentionText(textTemplate = '', targetJid = '') {
   const userNumber = normalized ? normalized.split('@')[0] : null;
   let renderedText = String(textTemplate || '');
 
-  if (userNumber) {
-    // Ganti @user → @628xxx agar WhatsApp render sebagai mention aktif
-    renderedText = renderedText.replaceAll('@user', `@${userNumber}`);
+  const nameToDisplay = customName ? customName.replace(/~|\*/g, '').trim() : (userNumber || 'user');
+
+  if (renderedText.includes('@user')) {
+    renderedText = renderedText.replaceAll('@user', `@${nameToDisplay}`);
   }
 
   const mentions = normalized ? [normalized] : [];
 
   logger.debug(
-    { targetJid, normalized, userNumber, renderedText, mentions },
+    { targetJid, normalized, userNumber, customName, nameToDisplay, renderedText, mentions },
     '[renderMentionText] debug'
   );
 

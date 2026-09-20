@@ -1,5 +1,4 @@
 const crypto = require('crypto');
-const baileys = require('@whiskeysockets/baileys');
 const { canManageCatalogue } = require('../../middlewares/roleGuard');
 const { formatWrongExample, renderMentionText } = require('../../utils/messageFormatter');
 const groupSettingsRepository = require('../../repositories/groupSettingsRepository');
@@ -198,6 +197,7 @@ async function cloneList(ctx, parsed) {
 
 async function getImageBuffer(ctx) {
   const directImage = ctx.msg?.message?.imageMessage;
+  const baileys = await import('@whiskeysockets/baileys');
   if (directImage) {
     if (typeof ctx.sock.downloadMediaMessage === 'function') {
       return await ctx.sock.downloadMediaMessage(ctx.msg, 'buffer', {}, {});
@@ -231,10 +231,11 @@ async function getImageBuffer(ctx) {
 // broadcast — HIDDEN TAG-ALL
 // ─────────────────────────────────────────────────────────────────────────────
 async function broadcast(ctx, parsed) {
-  let text = parsed.raw.slice(parsed.command.length).trim();
+  let rawText = ctx.body || parsed.raw || '';
+  let text = rawText.replace(/^[./#!]?(h|hall|wptagall|everyone)\s*/i, '').trim();
 
-  // Bersihkan dari mention manual dan spasi berlebih
-  text = text.replace(/@\d+/g, '').replace(/\s{2,}/g, ' ').trim();
+  // Bersihkan dari mention manual dan spasi horizontal berlebih (preservasi paragraf/newline)
+  text = text.replace(/@\d+/g, '').replace(/[ \t]{2,}/g, ' ').trim();
 
   let imageBuffer = null;
   try {

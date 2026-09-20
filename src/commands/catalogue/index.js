@@ -1,6 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const baileys = require('@whiskeysockets/baileys');
 const catalogueRepository = require('../../repositories/catalogueRepository');
 const settingsRepository = require('../../repositories/settingsRepository');
 const { canManageCatalogue } = require('../../middlewares/roleGuard');
@@ -228,6 +227,7 @@ async function maybeSaveMedia(ctx, name) {
     }
 
     if (!buffer) {
+      const baileys = await import('@whiskeysockets/baileys');
       buffer = await baileys.downloadMediaMessage(
         ctx.msg,
         'buffer',
