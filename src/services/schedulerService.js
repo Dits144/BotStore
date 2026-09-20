@@ -28,6 +28,27 @@ function startRentalScheduler(getSock) {
       logger.error({ err: error }, 'gagal refresh status sewa');
     }
   }, Math.max(10, config.rentalRefreshSeconds) * 1000);
+
+  // ─── Weekly Encrypted Database Backup (Runs every Sunday at 00:00) ───
+  const { runEncryptedBackup } = require('./backupService');
+  let lastBackupWeek = -1;
+
+  setInterval(() => {
+    try {
+      const now = nowJakarta();
+      const isSunday = now.day() === 0;
+      const isMidnight = now.hour() === 0 && now.minute() < 10;
+      const currentWeek = now.week();
+
+      if (isSunday && isMidnight && lastBackupWeek !== currentWeek) {
+        lastBackupWeek = currentWeek;
+        logger.info('[scheduler] Running weekly automated encrypted database backup...');
+        runEncryptedBackup().catch(err => logger.error({ err }, '[scheduler] Weekly backup failed'));
+      }
+    } catch (e) {
+      logger.warn({ err: e.message }, '[scheduler] Backup check error');
+    }
+  }, 5 * 60 * 1000);
 }
 
 async function checkRentalWarnings(sock) {

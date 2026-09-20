@@ -19,7 +19,6 @@ const { sans } = require('../utils/styledText');
 const commandRegistry = {
   // Menu & Help
   menu: menuCommands.allmenu,
-  help: menuCommands.help,
   allmenu: menuCommands.allmenu,
 
   // Owner Commands
