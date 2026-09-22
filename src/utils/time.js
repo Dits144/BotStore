@@ -2,12 +2,14 @@ const dayjs = require('dayjs');
 const utc = require('dayjs/plugin/utc');
 const timezone = require('dayjs/plugin/timezone');
 const localizedFormat = require('dayjs/plugin/localizedFormat');
+const weekOfYear = require('dayjs/plugin/weekOfYear');
 require('dayjs/locale/id');
 const config = require('../config/env');
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 dayjs.extend(localizedFormat);
+dayjs.extend(weekOfYear);
 dayjs.locale('id');
 
 function nowJakarta() {
