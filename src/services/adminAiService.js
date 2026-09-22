@@ -111,8 +111,11 @@ async function startAdminAiWhatsApp(forceNewSession = false) {
 
     statusState.connectionState = 'CONNECTING';
     const baileys = await import('@whiskeysockets/baileys');
-    const makeWASocket = baileys.default || baileys.makeWASocket;
-    const { useMultiFileAuthState, fetchLatestBaileysVersion, Browsers, DisconnectReason } = baileys;
+    const makeWASocket = baileys.makeWASocket || baileys.default?.makeWASocket || (typeof baileys.default === 'function' ? baileys.default : baileys.default?.default);
+    const useMultiFileAuthState = baileys.useMultiFileAuthState || baileys.default?.useMultiFileAuthState;
+    const fetchLatestBaileysVersion = baileys.fetchLatestBaileysVersion || baileys.default?.fetchLatestBaileysVersion;
+    const Browsers = baileys.Browsers || baileys.default?.Browsers;
+    const DisconnectReason = baileys.DisconnectReason || baileys.default?.DisconnectReason;
     const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
     const { version } = await fetchLatestBaileysVersion();
 
