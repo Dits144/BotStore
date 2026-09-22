@@ -12,6 +12,7 @@ let reconnectTimer = null;
 let reconnectAttempt = 0;
 let isStarting = false;
 let hasLoggedQrHint = false;
+let latestQr = null;
 
 const recentMessagesCache = new Map();
 
@@ -126,11 +127,13 @@ async function startWhatsApp() {
       logConnectionState(connection);
 
       if (qr && config.authMode === 'qr') {
+        latestQr = qr;
         renderQrToTerminal(qr, qrShown);
         qrShown = true;
       }
 
       if (connection === 'open') {
+        latestQr = null;
         reconnectAttempt = 0;
         clearReconnectTimer();
         hasLoggedQrHint = false;
@@ -264,4 +267,8 @@ function getSock() {
   return currentSock;
 }
 
-module.exports = { startWhatsApp, validateRuntime, getSock, storeMessage };
+function getLatestQr() {
+  return latestQr;
+}
+
+module.exports = { startWhatsApp, validateRuntime, getSock, storeMessage, getLatestQr };

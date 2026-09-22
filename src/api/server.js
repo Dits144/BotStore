@@ -4,7 +4,8 @@ const jwt = require('jsonwebtoken');
 const { connectDatabase } = require('../database/connection');
 const config = require('../config/env');
 const logger = require('../config/logger');
-const { getSock } = require('../services/whatsappService');
+const { getSock, getLatestQr } = require('../services/whatsappService');
+const QRCode = require('qrcode');
 const { normalizeJid } = require('../utils/jid');
 const crypto = require('crypto');
 const { formatDate } = require('../utils/time');
@@ -13,6 +14,28 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
+
+// Public Bot Main QR Endpoint
+app.get('/api/bot/qr', async (req, res) => {
+  const sock = getSock();
+  const isConnected = !!(sock?.user);
+  const qr = getLatestQr();
+
+  if (isConnected) {
+    return res.json({ connected: true, user: sock.user });
+  }
+
+  if (!qr) {
+    return res.json({ connected: false, qr: null, message: 'QR belum dibuat atau sedang proses koneksi...' });
+  }
+
+  try {
+    const qrDataUrl = await QRCode.toDataURL(qr);
+    res.json({ connected: false, qr, qrDataUrl });
+  } catch (err) {
+    res.status(500).json({ error: 'Gagal generate QR' });
+  }
+});
 
 const JWT_SECRET = process.env.JWT_SECRET || 'supersecretkey144';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'dits144@gmail.com';
