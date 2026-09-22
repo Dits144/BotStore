@@ -119,6 +119,18 @@ async function startAdminAiWhatsApp(forceNewSession = false) {
     const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
     const { version } = await fetchLatestBaileysVersion();
 
+    const recentAiMessagesCache = new Map();
+    function storeAiMessage(msg) {
+      if (!msg || !msg.key || !msg.key.id) return;
+      const keyId = msg.key.id;
+      const content = msg.message || msg;
+      recentAiMessagesCache.set(keyId, content);
+      if (recentAiMessagesCache.size > 2000) {
+        const oldestKey = recentAiMessagesCache.keys().next().value;
+        recentAiMessagesCache.delete(oldestKey);
+      }
+    }
+
     const sock = makeWASocket({
       auth: state,
       version,
@@ -128,11 +140,27 @@ async function startAdminAiWhatsApp(forceNewSession = false) {
       printQRInTerminal: false,
       connectTimeoutMs: 60_000,
       keepAliveIntervalMs: 20_000,
-      retryRequestDelayMs: 2_000,
+      retryRequestDelayMs: 250,
+      defaultQueryTimeoutMs: 60_000,
+      maxMsgRetryCount: 15,
+      getMessage: async (key) => {
+        if (key && key.id) {
+          const msg = recentAiMessagesCache.get(key.id);
+          if (msg) return msg;
+        }
+        return undefined;
+      },
       logger
     });
 
     adminSock = sock;
+
+    const _origAiSend = sock.sendMessage.bind(sock);
+    sock.sendMessage = async (...args) => {
+      const res = await _origAiSend(...args);
+      if (res && res.key && res.key.id) storeAiMessage(res);
+      return res;
+    };
 
     sock.ev.on('creds.update', saveCreds);
 
@@ -193,6 +221,7 @@ async function startAdminAiWhatsApp(forceNewSession = false) {
       if (type !== 'notify') return;
 
       for (const msg of messages) {
+        storeAiMessage(msg);
         if (!msg.message) continue;
         const chatJid = msg.key.remoteJid || '';
 
