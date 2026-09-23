@@ -188,9 +188,8 @@ async function productTrigger(ctx, rawText) {
     return;
   }
 
-  // Jika nama produk mengandung spasi, jangan berikan saran (suggestions)
-  // untuk menghindari bot menyahut sembarangan pada percakapan umum grup
-  if (name.includes(' ')) return;
+  // Batasi panjang maksimal untuk pengecekan typo agar bot tidak menyahut obrolan panjang/paragraph
+  if (name.length > 30) return;
 
   const rows = await catalogueRepository.listByGroup(ctx.from);
   const suggestions = suggestClosest(name, rows.map((r) => r.item_name));
