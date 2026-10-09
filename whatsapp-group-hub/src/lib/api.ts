@@ -3,7 +3,7 @@
  * Connects to the Express backend running on the Bot VM.
  */
 
-export const API_BASE = import.meta.env.VITE_API_URL || "http://168.144.245.41:3010/api";
+export const API_BASE = import.meta.env.VITE_API_URL || "https://retired-smell-blast-simultaneously.trycloudflare.com/api";
 
 export interface Product {
   id: string;
