@@ -1348,6 +1348,23 @@ app.post('/api/admin-ai/settings', authenticate, async (req, res) => {
   }
 });
 
+// 37. Get Ratings & Testimonials (List & Summary)
+app.get('/api/ratings', authenticate, async (req, res) => {
+  try {
+    const ratingRepository = require('../repositories/ratingRepository');
+    const limit = parseInt(req.query.limit, 10) || 50;
+    const offset = parseInt(req.query.offset, 10) || 0;
+    const [reviews, summary] = await Promise.all([
+      ratingRepository.getAll(limit, offset),
+      ratingRepository.getSummary()
+    ]);
+    res.json({ reviews, summary });
+  } catch (err) {
+    logger.error({ err }, '[api] gagal mengambil data rating');
+    res.status(500).json({ error: 'Gagal mengambil data rating' });
+  }
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 
 function startServer(port = 3000) {

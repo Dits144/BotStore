@@ -13,6 +13,7 @@ const QRCode = require('qrcode');
 const logger = require('../config/logger');
 const settingsRepository = require('../repositories/settingsRepository');
 const transactionRepository = require('../repositories/transactionRepository');
+const ratingRepository = require('../repositories/ratingRepository');
 const { connectDatabase } = require('../database/connection');
 const { normalizeUserJid } = require('../utils/jid');
 const { extractAmount } = require('./ocrService');
@@ -61,22 +62,46 @@ function setAiIdleTimeout(chatJid) {
   pauseTimers.set(chatJid, timer);
 }
 
-function manualPauseAi(chatJid) {
-  permanentOffJids.add(chatJid);
-  pausedAiJids.add(chatJid);
-  if (pauseTimers.has(chatJid)) {
-    clearTimeout(pauseTimers.get(chatJid));
-    pauseTimers.delete(chatJid);
+function manualPauseAi(target) {
+  const norm = normalizeUserJid(target);
+  const phone = target.replace(/[^0-9]/g, '');
+  if (norm) permanentOffJids.add(norm);
+  if (target) permanentOffJids.add(target);
+  if (phone) {
+    permanentOffJids.add(`${phone}@s.whatsapp.net`);
+    permanentOffJids.add(phone);
+  }
+  pausedAiJids.add(target);
+  if (norm) pausedAiJids.add(norm);
+  if (pauseTimers.has(target)) {
+    clearTimeout(pauseTimers.get(target));
+    pauseTimers.delete(target);
+  }
+  if (norm && pauseTimers.has(norm)) {
+    clearTimeout(pauseTimers.get(norm));
+    pauseTimers.delete(norm);
   }
   savePermanentOffList();
 }
 
-function manualUnpauseAi(chatJid) {
-  permanentOffJids.delete(chatJid);
-  pausedAiJids.delete(chatJid);
-  if (pauseTimers.has(chatJid)) {
-    clearTimeout(pauseTimers.get(chatJid));
-    pauseTimers.delete(chatJid);
+function manualUnpauseAi(target) {
+  const norm = normalizeUserJid(target);
+  const phone = target.replace(/[^0-9]/g, '');
+  permanentOffJids.delete(target);
+  if (norm) permanentOffJids.delete(norm);
+  if (phone) {
+    permanentOffJids.delete(`${phone}@s.whatsapp.net`);
+    permanentOffJids.delete(phone);
+  }
+  pausedAiJids.delete(target);
+  if (norm) pausedAiJids.delete(norm);
+  if (pauseTimers.has(target)) {
+    clearTimeout(pauseTimers.get(target));
+    pauseTimers.delete(target);
+  }
+  if (norm && pauseTimers.has(norm)) {
+    clearTimeout(pauseTimers.get(norm));
+    pauseTimers.delete(norm);
   }
   savePermanentOffList();
 }
@@ -124,12 +149,32 @@ async function isSenderOwner(chatJid) {
   return false;
 }
 
-// Helper kirim notifikasi ke nomor owner
+// Helper kirim notifikasi ke nomor owner (prioritaskan nomor HP Owner utama 6285882846665)
 async function sendToOwners(sock, payload) {
-  const owners = await getOwnerJids();
-  for (const oJid of owners) {
-    // Utamakan nomor WhatsApp s.whatsapp.net untuk notifikasi agar tidak gagal
-    if (oJid.endsWith('@lid') && owners.some(o => o.endsWith('@s.whatsapp.net'))) continue;
+  const targetNumbers = new Set();
+  // Selalu kirim ke nomor owner utama
+  targetNumbers.add('6285882846665@s.whatsapp.net');
+
+  try {
+    const ownerRepo = require('../repositories/ownerRepository');
+    const dbOwners = await ownerRepo.listOwners();
+    for (const o of (dbOwners || [])) {
+      if (o.jid) {
+        const phone = o.jid.split('@')[0];
+        // Jangan kirim ke nomor 8885 yang salah
+        if (phone.includes('8885')) continue;
+        if (/^\d{10,16}$/.test(phone)) {
+          targetNumbers.add(toJid(phone));
+        } else if (o.jid.endsWith('@lid')) {
+          targetNumbers.add(o.jid);
+        }
+      }
+    }
+  } catch (e) {
+    logger.warn({ err: e.message }, '[adminAiService] Gagal load owners untuk sendToOwners');
+  }
+
+  for (const oJid of targetNumbers) {
     try {
       await sock.sendMessage(oJid, payload);
       logger.info({ oJid }, '[adminAiService] Notif terkirim ke owner');
@@ -333,10 +378,59 @@ async function startAdminAiWhatsApp(forceNewSession = false) {
           continue;
         }
 
-        if (msg.key.fromMe) continue;
-
         const senderPhone = chatJid.split('@')[0];
         const isOwnerMsg = await isSenderOwner(chatJid);
+
+        // ── 0b. PERINTAH "!offai" / "!onai" (Dapat diketik dari chat Owner maupun langsung di room Customer) ──
+        if (text.startsWith('!')) {
+          const matchOff = text.match(/^!offai(?:\s+(\d+))?/i);
+          const matchOn = text.match(/^!onai(?:\s+(\d+))?/i);
+
+          if (matchOff || matchOn) {
+            const senderIsOwner = isOwnerMsg || msg.key.fromMe;
+            if (senderIsOwner) {
+              if (matchOff) {
+                const rawTarget = matchOff[1];
+                // Jika tidak ada nomor target, gunakan chatJid jika di room customer, atau fallback ke customer terakhir
+                const target = rawTarget ? toJid(rawTarget) : (isOwnerMsg ? lastLiveCustomerJid : chatJid);
+                if (target) {
+                  manualPauseAi(target);
+                  const displayTarget = target.split('@')[0];
+                  await sock.sendMessage(chatJid, {
+                    text: `🛑 *AI CS PERMANEN DIMATIKAN*\n\n` +
+                      `👤 *Target*: *@${displayTarget}*\n` +
+                      `📌 *Status*: AI CS telah dinonaktifkan secara permanen dan *TIDAK AKAN MEMBALAS* chat dari customer ini lagi.\n` +
+                      `💡 *Untuk mengaktifkan kembali*: Ketik \`!onai ${displayTarget}\``,
+                    mentions: [target]
+                  });
+                } else {
+                  await sock.sendMessage(chatJid, { text: `⚠️ Masukkan nomor yang ingin dimatikan AI-nya. Contoh: \`!offai 628123456789\`` });
+                }
+                continue;
+              }
+
+              if (matchOn) {
+                const rawTarget = matchOn[1];
+                const target = rawTarget ? toJid(rawTarget) : (isOwnerMsg ? lastLiveCustomerJid : chatJid);
+                if (target) {
+                  manualUnpauseAi(target);
+                  const displayTarget = target.split('@')[0];
+                  await sock.sendMessage(chatJid, {
+                    text: `✅ *AI CS AKTIF KEMBALI*\n\n` +
+                      `👤 *Target*: *@${displayTarget}*\n` +
+                      `📌 *Status*: AI CS sekarang sudah aktif kembali dan siap melayani pertanyaan customer ini.`,
+                    mentions: [target]
+                  });
+                } else {
+                  await sock.sendMessage(chatJid, { text: `⚠️ Masukkan nomor yang ingin diaktifkan AI-nya. Contoh: \`!onai 628123456789\`` });
+                }
+                continue;
+              }
+            }
+          }
+        }
+
+        if (msg.key.fromMe) continue;
 
         // ── 1. OWNER INTERACTIONS (d@[detail] & otwcs 5 menit) ──────────────
         if (isOwnerMsg) {
@@ -414,6 +508,10 @@ async function startAdminAiWhatsApp(forceNewSession = false) {
               // Tandai customer agar SS berikutnya pemicu Rating Survey (1 - 5)
               pendingRatingJids.add(targetCustomerJid);
 
+              // Pause AI CS untuk customer ini agar tidak menyela pengiriman akun / chat owner
+              pausedAiJids.add(targetCustomerJid);
+              setAiIdleTimeout(targetCustomerJid);
+
               const trxLabel = indexNum ? ` (Transaksi #${indexNum})` : '';
 
               // Konfirmasi ke Owner
@@ -428,53 +526,21 @@ async function startAdminAiWhatsApp(forceNewSession = false) {
             }
             continue;
           }
-
-          // Owner manual commands (!offai / !onai)
-          if (text.startsWith('!')) {
-            const matchOff = text.match(/^!offai(?:\s+(\d+))?/i);
-            const matchOn = text.match(/^!onai(?:\s+(\d+))?/i);
-
-            if (matchOff) {
-              const rawTarget = matchOff[1];
-              const target = rawTarget ? toJid(rawTarget) : lastLiveCustomerJid;
-              if (target) {
-                manualPauseAi(target);
-                const displayTarget = target.split('@')[0];
-                await sock.sendMessage(chatJid, {
-                  text: `🛑 *AI CS DIMATIKAN PERMANEN*\n\nNomor: *@${displayTarget}*\nAI CS tidak akan pernah membalas chat dari nomor ini lagi hingga diaktifkan kembali dengan perintah \`!onai ${displayTarget}\`.`,
-                  mentions: [target]
-                });
-              } else {
-                await sock.sendMessage(chatJid, { text: `⚠️ Masukkan nomor yang ingin dimatikan AI-nya. Contoh: \`!offai 628123456789\`` });
-              }
-              continue;
-            }
-
-            if (matchOn) {
-              const rawTarget = matchOn[1];
-              const target = rawTarget ? toJid(rawTarget) : lastLiveCustomerJid;
-              if (target) {
-                manualUnpauseAi(target);
-                const displayTarget = target.split('@')[0];
-                await sock.sendMessage(chatJid, {
-                  text: `✅ *AI CS DIAKTIFKAN KEMBALI*\n\nNomor: *@${displayTarget}*\nAI CS sekarang aktif kembali untuk menjawab pertanyaan nomor ini.`,
-                  mentions: [target]
-                });
-              } else {
-                await sock.sendMessage(chatJid, { text: `⚠️ Masukkan nomor yang ingin diaktifkan AI-nya. Contoh: \`!onai 628123456789\`` });
-              }
-              continue;
-            }
-          }
         }
 
-        // Cek apakah AI CS di-pause atau di-off permanen untuk customer ini
-        if (permanentOffJids.has(chatJid) || permanentOffJids.has(toJid(senderPhone))) {
+        // Cek apakah AI CS di-off permanen untuk customer ini (!offai)
+        const normChatJid = normalizeUserJid(chatJid);
+        const isPermOff = permanentOffJids.has(chatJid) ||
+          (normChatJid && permanentOffJids.has(normChatJid)) ||
+          permanentOffJids.has(toJid(senderPhone)) ||
+          permanentOffJids.has(senderPhone);
+
+        if (isPermOff) {
           logger.info({ chatJid }, '[adminAiService] AI CS mati permanen (!offai) untuk customer ini');
           continue;
         }
 
-        if (pausedAiJids.has(chatJid)) {
+        if (pausedAiJids.has(chatJid) || (normChatJid && pausedAiJids.has(normChatJid))) {
           logger.info({ chatJid }, '[adminAiService] AI CS dipause untuk customer ini (Admin Live aktif)');
           continue;
         }
@@ -495,15 +561,29 @@ async function startAdminAiWhatsApp(forceNewSession = false) {
         if (pendingRatingJids.has(chatJid) && /^[1-5]$/.test(text)) {
           pendingRatingJids.delete(chatJid);
           const rating = parseInt(text, 10);
+          const pushName = msg.pushName || '';
+
+          // Simpan penilaian ke database untuk riwayat & dashboard
+          try {
+            await ratingRepository.create({
+              customerJid: chatJid,
+              customerName: pushName,
+              rating,
+              comment: ''
+            });
+            logger.info({ chatJid, rating, pushName }, '[adminAiService] Rating pelanggan berhasil disimpan ke database');
+          } catch (dbErr) {
+            logger.warn({ err: dbErr.message }, '[adminAiService] Gagal simpan rating ke database');
+          }
           
           await sock.sendMessage(chatJid, {
             text: `Terima kasih banyak atas penilaian *${rating} ⭐* nya kak! Semoga berlangganan di DitsStore ya kak. Selamat menggunakan produknya! 🚀✨`
           });
 
-          // Notifikasi Penilaian ke Owner (085882846665)
+          // Notifikasi Penilaian ke Owner
           await sendToOwners(sock, {
             text: `⭐ *NOTIFIKASI PENILAIAN PELANGGAN*\n\n` +
-              `👤 *Customer*: *@${senderPhone}*\n` +
+              `👤 *Customer*: *@${senderPhone}* (${pushName || 'Tanpa Nama'})\n` +
               `⭐ *Penilaian*: *${rating} / 5 Bintang*!`,
             mentions: [chatJid]
           });
@@ -653,43 +733,22 @@ async function handleImageMessage(sock, customerJid, msg, captionText) {
       return;
     }
 
-    // ── 4b. CEK KEYWORD GARANSI / KENDALA ────────────────────────────────────
-    const captionLower = (captionText || '').toLowerCase();
-    const isGaransiKeyword = /(garansi|jaminan|refund|tidak bisa|error|gagal|masalah|kendala|complain|komplain)/i.test(captionLower);
-    const isLoginKeyword = /(login|masuk|akun|password|email|berhasil)/i.test(captionLower);
+    // ── 4b. JIKA BUKAN BUKTI TRANSFER: LANGSUNG TERIMA KASIH & MINTA RATING ──
+    // Daftarkan customer ke pendingRatingJids agar balasan 1 - 5 berikutnya tersimpan
+    pendingRatingJids.add(customerJid);
 
-    if (isGaransiKeyword) {
-      // Customer kirim SS terkait garansi/komplain
-      await sock.sendMessage(customerJid, {
-        text: `Terima kasih sudah mengirimkan screenshotnya kak! 🙏\nAdmin sedang meninjau kendalamu. Harap tunggu sebentar, kami akan segera membantu. Jika perlu, silakan jelaskan juga masalahnya melalui pesan teks yaa kak! 💪`
-      });
-
-      // Notif ke Owner
-      await sendToOwners(sock, {
-        text: `⚠️ *LAPORAN GARANSI / KENDALA DARI CUSTOMER!*\n\n` +
-          `👤 *Customer*: *@${senderPhone}*\n` +
-          `📝 *Caption*: ${captionText || '-'}\n\n` +
-          `Customer mengirimkan screenshot yang terindikasi garansi/kendala. Harap tinjau chat customer tersebut.`,
-        mentions: [customerJid]
-      });
-      logger.info({ customerJid }, '[adminAiService] SS garansi/kendala dari customer, notif owner');
-      return;
-    }
-
-    if (isLoginKeyword) {
-      // Customer mengirim SS yang kemungkinan SS login aktif (padahal bukan fase pendingRating)
-      await sock.sendMessage(customerJid, {
-        text: `Terima kasih sudah mengirimkan screenshotnya kak! 📸\nAdmin akan segera memeriksa. Jika ada yang perlu ditanyakan, silakan langsung ketik di chat ini yaa kak. 🙏`
-      });
-      logger.info({ customerJid }, '[adminAiService] SS login dari customer (bukan fase pendingRating)');
-      return;
-    }
-
-    // ── 4c. GAMBAR TIDAK DIKENAL ──────────────────────────────────────────────
     await sock.sendMessage(customerJid, {
-      text: `Halo kak! 😊 Gambar sudah kami terima.\n\nJika ini adalah *bukti transfer*, pastikan nominal terlihat jelas ya kak agar sistem bisa membaca otomatis. Atau ketik pesan untuk menjelaskan keperluanmu. 🙏`
+      text: `Terima kasih banyak atas foto/screenshotnya kak! 🙏✨\n\n` +
+        `Bagaimana pengalaman pelayanan DitsStore hari ini kak? Mohon bantu kami dengan memberikan penilaian (ketik angka 1 - 5 yaa):\n` +
+        `1 ⭐ - Sangat Kurang\n` +
+        `2 ⭐ - Kurang\n` +
+        `3 ⭐ - Cukup\n` +
+        `4 ⭐ - Bagus\n` +
+        `5 ⭐ - Sangat Puas!\n\n` +
+        `Penilaian kakak sangat berharga bagi kami. Terima kasih! ❤️🚀`
     });
-    logger.info({ customerJid }, '[adminAiService] Gambar tidak terklasifikasi, balas default');
+    logger.info({ customerJid }, '[adminAiService] Gambar non-transfer diterima: balas terima kasih & minta rating');
+    return;
 
   } catch (err) {
     logger.error({ err, customerJid }, '[adminAiService] Gagal memproses gambar dari customer');

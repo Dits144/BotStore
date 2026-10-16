@@ -109,6 +109,18 @@ async function migrate() {
     CREATE INDEX IF NOT EXISTS idx_trx_group   ON transactions(group_id);
     CREATE INDEX IF NOT EXISTS idx_trx_created ON transactions(created_at);
     CREATE INDEX IF NOT EXISTS idx_trx_status  ON transactions(status);
+
+    CREATE TABLE IF NOT EXISTS ratings (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_jid TEXT    NOT NULL,
+      customer_name TEXT   NOT NULL DEFAULT '',
+      rating       INTEGER NOT NULL,
+      comment      TEXT    NOT NULL DEFAULT '',
+      created_at   TEXT    NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ratings_created ON ratings(created_at);
+    CREATE INDEX IF NOT EXISTS idx_ratings_rating  ON ratings(rating);
   `);
 
   await ensureColumn(db, 'catalogues', 'media_path', 'media_path TEXT NOT NULL DEFAULT ""');

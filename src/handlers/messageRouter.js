@@ -76,10 +76,13 @@ const commandRegistry = {
   clone: adminCommands.handle,
   clearall: adminCommands.handle,
 
-  // Customer Loyalty & Rank
+  // Customer Loyalty & Rank & Testimoni
   level: customerCommands.handle,
   levelboard: customerCommands.handle,
   topuser: customerCommands.handle,
+  testimoni: require('../commands/customer/testimoni').handle,
+  review: require('../commands/customer/testimoni').handle,
+  ulasan: require('../commands/customer/testimoni').handle,
 
   // Group Settings & Member Management
   group: groupAdminCommands.handle,
@@ -90,26 +93,17 @@ const commandRegistry = {
 
   // Web & Stock
   dashboard: webCommands.handle,
-<<<<<<< HEAD
+  dasbor: webCommands.handle,
   stok: webCommands.handle,
   stock: webCommands.handle
-=======
-  dasbor: webCommands.handle,
-  stok: webCommands.handle
->>>>>>> d87d8ebd016cf35f08bcd6cb671f0631d652c91c
 };
 
 // Command yang boleh jalan meski sewa tidak aktif / di luar grup
 const BYPASS_RENTAL_COMMANDS = new Set([
-<<<<<<< HEAD
-  'addsewa', 'renewsewa', 'delsewa', 'listsewa', 'ceksewa', 'sewa',
+  'addsewa', 'renewsewa', 'delsewa', 'listsewa', 'ceksewa', 'sewa', 'cekaktif',
   'owner', 'delowner', 'listowner', 'myrole', 'cekrole', 'role',
-  'info', 'infogrup', 'infogroup', 'allmenu', 'menu', 'help', 'dashboard', 'stok', 'stock'
-=======
-  'addsewa', 'renewsewa', 'delsewa', 'listsewa', 'ceksewa', 'cekaktif',
-  'owner', 'delowner', 'listowner', 'myrole', 'cekrole',
-  'info', 'infogrup', 'allmenu', 'dashboard', 'dasbor', 'stok'
->>>>>>> d87d8ebd016cf35f08bcd6cb671f0631d652c91c
+  'info', 'infogrup', 'infogroup', 'allmenu', 'menu', 'help', 'dashboard', 'dasbor', 'stok', 'stock',
+  'testimoni', 'review', 'ulasan'
 ]);
 
 // Cek apakah ada sewa aktif di Bot Uang untuk grup ini
