@@ -501,6 +501,8 @@ async function startAdminAiWhatsApp(forceNewSession = false) {
                 `• Wajib login sesuai aturan device & paket yang telah ditentukan.\n` +
                 `• *WAJIB* kirim foto/screenshot bukti sudah berhasil login aktif ke chat ini agar garansi resmi berjalan.\n` +
                 `• Jika ada kendala, langsung tanyakan di chat ini ya kak!\n\n` +
+                `⚠️ *PENTING (KLAIM GARANSI)*:\n` +
+                `Wajib mengirimkan SS bukti login aplikasi jika bergaransi untuk claim garansi sampai batas 24 jam.\n\n` +
                 `Terima kasih banyak telah berbelanja di DitsStore! 🙏🚀`;
 
               await sock.sendMessage(targetCustomerJid, { text: accountMessage });
