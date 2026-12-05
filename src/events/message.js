@@ -1,6 +1,7 @@
 const logger = require('../config/logger');
 const { routeMessage } = require('../handlers/messageRouter');
 const { welcomeNewMembers } = require('../commands/group');
+const { invalidateGroupCache } = require('../commands/giveaway');
 
 function bindMessageEvents(sock) {
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
@@ -16,6 +17,7 @@ function bindMessageEvents(sock) {
 
   sock.ev.on('group-participants.update', async (update) => {
     try {
+      if (update?.id) invalidateGroupCache(update.id);
       await welcomeNewMembers(sock, update);
     } catch (error) {
       logger.warn({ err: error, update }, 'failed handling welcome event');

@@ -54,6 +54,42 @@ function jidToPhone(jid = '') {
   return normalizeUserJid(jid).split('@')[0] || '-';
 }
 
+function extractJidDigits(input = '') {
+  const raw = String(input || '').trim();
+  if (!raw) return '';
+  const local = raw.includes('@') ? raw.split('@')[0] : raw;
+  return local.split(':')[0].split('.')[0].replace(/[^0-9]/g, '');
+}
+
+function buildCanonicalMemberId({ phoneJid = '', lidJid = '', fallbackJid = '' } = {}) {
+  const cleanPhone = normalizeUserJid(phoneJid);
+  if (cleanPhone.endsWith('@s.whatsapp.net')) {
+    const digits = extractJidDigits(cleanPhone);
+    if (digits) return `pn:${digits}`;
+  }
+
+  const cleanFallback = normalizeUserJid(fallbackJid);
+  if (cleanFallback.endsWith('@s.whatsapp.net')) {
+    const digits = extractJidDigits(cleanFallback);
+    if (digits) return `pn:${digits}`;
+  }
+
+  const cleanLid = normalizeUserJid(lidJid || fallbackJid);
+  const lidDigits = extractJidDigits(cleanLid);
+  if (lidDigits) return `lid:${lidDigits}`;
+
+  return '';
+}
+
+function maskPhoneNumber(input = '') {
+  const digits = extractJidDigits(input);
+  if (!digits) return '***';
+  if (digits.length <= 5) return `${digits.slice(0, 2)}***`;
+  const prefix = digits.slice(0, 4);
+  const suffix = digits.slice(-3);
+  return `+${prefix}${'*'.repeat(Math.max(3, digits.length - 7))}${suffix}`;
+}
+
 function getBotJids(sock) {
   const jids = new Set();
   
@@ -79,6 +115,9 @@ module.exports = {
   getSenderJid,
   getChatJid,
   jidToPhone,
+  extractJidDigits,
+  buildCanonicalMemberId,
+  maskPhoneNumber,
   getBotJids,
   // backward compatibility aliases
   normalizeJid: normalizeAnyJid,

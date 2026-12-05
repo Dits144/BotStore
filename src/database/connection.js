@@ -24,6 +24,7 @@ async function connectDatabase() {
       });
 
       await db.exec('PRAGMA journal_mode = WAL;');
+      await db.exec('PRAGMA busy_timeout = 10000;');
       await db.exec('PRAGMA foreign_keys = ON;');
       logger.info({ file: config.databasePath }, 'database connected');
       return db;

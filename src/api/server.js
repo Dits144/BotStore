@@ -9,6 +9,7 @@ const QRCode = require('qrcode');
 const { normalizeJid } = require('../utils/jid');
 const crypto = require('crypto');
 const { formatDate } = require('../utils/time');
+const { registerGiveawayRoutes } = require('./giveawayRoutes');
 
 const app = express();
 app.use(cors());
@@ -308,13 +309,21 @@ app.get('/api/groups/:groupToken/customers', authenticate, async (req, res) => {
 
   try {
     const customerRepository = require('../repositories/customerRepository');
-    const rows = await customerRepository.getLeaderboard(groupToken, 200);
+    const { resolveGroupContactDirectory, lookupCustomerIdentity } = require('../utils/contactResolver');
+    const sock = getSock();
+    const [rows, directory] = await Promise.all([
+      customerRepository.getLeaderboard(groupToken, 200),
+      resolveGroupContactDirectory(db, sock, groupToken),
+    ]);
+
     const customers = rows.map((r, i) => {
       const tier = customerRepository.resolveLevel(r.total);
+      const identity = lookupCustomerIdentity(r.customer_jid, directory);
       return {
         rank: i + 1,
         customerJid: r.customer_jid,
-        phone: r.customer_jid.split('@')[0],
+        phone: identity.phone,
+        customerName: identity.customerName,
         totalTransactions: r.total,
         tier: tier.name,
         emoji: tier.emoji
@@ -323,6 +332,28 @@ app.get('/api/groups/:groupToken/customers', authenticate, async (req, res) => {
     res.json(customers);
   } catch (err) {
     res.status(500).json({ error: 'Gagal mengambil data level customer' });
+  }
+});
+
+// 10a. Update Custom Display Name for Leaderboard / Customer
+app.put('/api/groups/:groupToken/customers/name', authenticate, async (req, res) => {
+  const { groupToken } = req.params;
+  const { customerJid, name } = req.body || {};
+  const cleanName = String(name || '').trim().replace(/^@+/, '');
+  if (!customerJid || !cleanName) {
+    return res.status(400).json({ error: 'customerJid dan name wajib diisi' });
+  }
+
+  const db = await connectDatabase();
+  const hasAccess = await db.get('SELECT 1 FROM user_groups WHERE user_id = ? AND group_id = ?', [req.user.id, groupToken]);
+  if (!hasAccess && req.user.role !== 'owner') return res.status(403).json({ error: 'Akses ditolak' });
+
+  try {
+    const contactRepository = require('../repositories/contactRepository');
+    await contactRepository.upsert(String(customerJid).trim(), cleanName);
+    res.json({ success: true, customerJid, customerName: cleanName });
+  } catch (err) {
+    res.status(500).json({ error: 'Gagal menyimpan nama customer' });
   }
 });
 
@@ -1365,6 +1396,8 @@ app.get('/api/ratings', authenticate, async (req, res) => {
   }
 });
 
+registerGiveawayRoutes(app, { authenticate, getSock });
+
 // ─────────────────────────────────────────────────────────────────────────────
 
 function startServer(port = 3000) {
@@ -1373,4 +1406,4 @@ function startServer(port = 3000) {
   });
 }
 
-module.exports = { startServer };
+module.exports = { app, startServer };

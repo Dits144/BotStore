@@ -3,6 +3,7 @@ const { refreshRentalStatus } = require('./rentalService');
 const rentalRepository = require('../repositories/rentalRepository');
 const { dayjs, nowJakarta, formatDateTime } = require('../utils/time');
 const logger = require('../config/logger');
+const { tickGiveawaySchedules } = require('./giveawayService');
 
 // Track warned groups to avoid duplicate notifications per cycle
 const warnedH1 = new Set();   // groups already warned for H-1
@@ -28,6 +29,19 @@ function startRentalScheduler(getSock) {
       logger.error({ err: error }, 'gagal refresh status sewa');
     }
   }, Math.max(10, config.rentalRefreshSeconds) * 1000);
+
+  // ─── Anniversary Giveaway Schedule & Persistent Delivery Outbox Worker ───
+  setTimeout(() => {
+    tickGiveawaySchedules({ sock: getSock() }).catch((err) => {
+      logger.warn({ err: err?.message }, '[scheduler] giveaway initial tick failed');
+    });
+  }, 5_000);
+
+  setInterval(() => {
+    tickGiveawaySchedules({ sock: getSock() }).catch((err) => {
+      logger.warn({ err: err?.message }, '[scheduler] giveaway tick failed');
+    });
+  }, 5_000);
 
   // ─── Weekly Encrypted Database Backup (Runs every Sunday at 00:00) ───
   const { runEncryptedBackup } = require('./backupService');

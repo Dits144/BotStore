@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const { connectDatabase } = require('./connection');
 const config = require('../config/env');
 const logger = require('../config/logger');
@@ -122,6 +124,12 @@ async function migrate() {
     CREATE INDEX IF NOT EXISTS idx_ratings_created ON ratings(created_at);
     CREATE INDEX IF NOT EXISTS idx_ratings_rating  ON ratings(rating);
   `);
+
+  const giveawaySqlPath = path.join(__dirname, 'migrations', '001_anniversary_giveaway.sql');
+  if (fs.existsSync(giveawaySqlPath)) {
+    const giveawaySql = fs.readFileSync(giveawaySqlPath, 'utf8');
+    await db.exec(giveawaySql);
+  }
 
   await ensureColumn(db, 'catalogues', 'media_path', 'media_path TEXT NOT NULL DEFAULT ""');
   await ensureColumn(db, 'catalogues', 'media_type', 'media_type TEXT NOT NULL DEFAULT ""');

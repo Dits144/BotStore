@@ -17,6 +17,7 @@ const groupAdminCommands = require('../commands/admin/groupAdmin');
 const menuCommands = require('../commands/menu');
 const customerCommands = require('../commands/customer');
 const webCommands = require('../commands/web');
+const giveawayCommands = require('../commands/giveaway');
 const config = require('../config/env');
 const { sans } = require('../utils/styledText');
 
@@ -157,6 +158,22 @@ async function routeMessage(sock, msg) {
   }
 
   const isGroup = chatJid.endsWith('@g.us');
+
+  // Anniversary Giveaway command hook: runs early before rentalGuard/catalogue trigger,
+  // enforces strict silent ignore for non-eligible/non-active/wrong-chat messages.
+  try {
+    const giveawayResult = await giveawayCommands.handleIncoming({
+      sock,
+      msg,
+      body,
+      chatJid,
+      isGroup,
+    });
+    if (giveawayResult && giveawayResult.handled) return;
+  } catch (err) {
+    logger.error({ err: err?.message, chatJid }, '[Giveaway] Failed processing giveaway command');
+    return;
+  }
 
   // DIFERENSIASI BOT: Jika grup ini aktif disewa di Bot Uang, Bot Store mengabaikan semua perintah
   // kecuali perintah general seperti info dan infogrup.
