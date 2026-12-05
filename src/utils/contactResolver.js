@@ -31,6 +31,7 @@ function addNameKey(map, jidOrDigits, rawName) {
 async function resolveGroupContactDirectory(db, sock, groupToken) {
   const nameMap = new Map();
   const lidToPhoneMap = new Map();
+  const phoneToLidMap = new Map();
 
   // Seed main owner LID -> PN bridge from env config
   if (config.mainOwnerLid && config.mainOwnerJid) {
@@ -39,6 +40,7 @@ async function resolveGroupContactDirectory(db, sock, groupToken) {
     if (ownerLidDigits && ownerPnDigits) {
       lidToPhoneMap.set(ownerLidDigits, ownerPnDigits);
       lidToPhoneMap.set(`${ownerLidDigits}@lid`, ownerPnDigits);
+      phoneToLidMap.set(ownerPnDigits, ownerLidDigits);
     }
   }
 
@@ -56,6 +58,7 @@ async function resolveGroupContactDirectory(db, sock, groupToken) {
           if (pnDigits) {
             lidToPhoneMap.set(match[1], pnDigits);
             lidToPhoneMap.set(`${match[1]}@lid`, pnDigits);
+            phoneToLidMap.set(pnDigits, match[1]);
           }
         } catch (_) {}
       }
@@ -75,6 +78,7 @@ async function resolveGroupContactDirectory(db, sock, groupToken) {
         if (lidDigits && phoneDigits) {
           lidToPhoneMap.set(lidDigits, phoneDigits);
           lidToPhoneMap.set(`${lidDigits}@lid`, phoneDigits);
+          phoneToLidMap.set(phoneDigits, lidDigits);
         }
 
         const liveName =
@@ -142,18 +146,20 @@ async function resolveGroupContactDirectory(db, sock, groupToken) {
     }
   } catch (_) {}
 
-  return { nameMap, lidToPhoneMap };
+  return { nameMap, lidToPhoneMap, phoneToLidMap };
 }
 
-function lookupCustomerIdentity(customerJid, { nameMap, lidToPhoneMap }) {
+function lookupCustomerIdentity(customerJid, { nameMap, lidToPhoneMap, phoneToLidMap }) {
   const rawJid = String(customerJid || '').trim();
   const digits = extractJidDigits(rawJid);
   const mappedPhone = lidToPhoneMap.get(rawJid.toLowerCase()) || lidToPhoneMap.get(digits) || '';
+  const mappedLid = (phoneToLidMap && phoneToLidMap.get(digits)) || '';
 
   const customerName =
     nameMap.get(rawJid.toLowerCase()) ||
     nameMap.get(digits) ||
     (mappedPhone ? nameMap.get(mappedPhone) || nameMap.get(`${mappedPhone}@s.whatsapp.net`) : '') ||
+    (mappedLid ? nameMap.get(mappedLid) || nameMap.get(`${mappedLid}@lid`) : '') ||
     null;
 
   return {
