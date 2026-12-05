@@ -1,3 +1,6 @@
+const fs = require('fs');
+const path = require('path');
+const config = require('../config/env');
 const contactRepository = require('../repositories/contactRepository');
 const { extractJidDigits } = require('./jid');
 
@@ -28,6 +31,36 @@ function addNameKey(map, jidOrDigits, rawName) {
 async function resolveGroupContactDirectory(db, sock, groupToken) {
   const nameMap = new Map();
   const lidToPhoneMap = new Map();
+
+  // Seed main owner LID -> PN bridge from env config
+  if (config.mainOwnerLid && config.mainOwnerJid) {
+    const ownerLidDigits = extractJidDigits(config.mainOwnerLid);
+    const ownerPnDigits = extractJidDigits(config.mainOwnerJid);
+    if (ownerLidDigits && ownerPnDigits) {
+      lidToPhoneMap.set(ownerLidDigits, ownerPnDigits);
+      lidToPhoneMap.set(`${ownerLidDigits}@lid`, ownerPnDigits);
+    }
+  }
+
+  // Read Baileys persisted lid-mapping-*_reverse.json files if present
+  try {
+    if (config.sessionsPath && fs.existsSync(config.sessionsPath)) {
+      const files = fs.readdirSync(config.sessionsPath);
+      for (const file of files) {
+        const match = file.match(/^lid-mapping-(\d+)_reverse\.json$/);
+        if (!match) continue;
+        try {
+          const raw = fs.readFileSync(path.join(config.sessionsPath, file), 'utf8');
+          const parsed = JSON.parse(raw);
+          const pnDigits = extractJidDigits(typeof parsed === 'string' ? parsed : parsed?.pn || '');
+          if (pnDigits) {
+            lidToPhoneMap.set(match[1], pnDigits);
+            lidToPhoneMap.set(`${match[1]}@lid`, pnDigits);
+          }
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
 
   // 1. Live Baileys groupMetadata (highest accuracy for current participants)
   if (sock?.user && groupToken) {
